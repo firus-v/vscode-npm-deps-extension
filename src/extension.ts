@@ -1,13 +1,58 @@
 import * as vscode from 'vscode';
 import { COMMANDS } from './constants';
 import { FileWatcher } from './watchers/fileWatcher';
-import { refreshDiagnosticsForDocument, runFullDiagnostics, getDiagnosticCollection } from './providers/diagnosticsProvider';
+import { runFullDiagnostics, getDiagnosticCollection } from './providers/diagnosticsProvider';
 import { DepsCodeActionProvider } from './providers/codeActionProvider';
-import { checkDependenciesCommand } from './commands/check';
+import { checkAndNotify, checkDependenciesCommand, checkOpenDocumentsAndNotify } from './commands/check';
 import { installDependenciesCommand } from './commands/install';
 import { openDiagnosticFileCommand } from './commands/openFile';
 
+const EDIT_DEBOUNCE_MS = 5000;
+const OPEN_DEBOUNCE_MS = 300;
+const PERIODIC_CHECK_MS = 30000;
+
 let fileWatcher: FileWatcher | undefined;
+
+// Per-document debounce timers for edit events
+const editTimers = new Map<string, ReturnType<typeof setTimeout>>();
+// Per-document debounce timers for open events
+const openTimers = new Map<string, ReturnType<typeof setTimeout>>();
+// Periodic check interval
+let periodicInterval: ReturnType<typeof setInterval> | undefined;
+
+/**
+ * Clear per-document timers for a given file path.
+ */
+function clearDocTimers(fsPath: string): void {
+  const editTimer = editTimers.get(fsPath);
+  if (editTimer) {
+    clearTimeout(editTimer);
+    editTimers.delete(fsPath);
+  }
+  const openTimer = openTimers.get(fsPath);
+  if (openTimer) {
+    clearTimeout(openTimer);
+    openTimers.delete(fsPath);
+  }
+}
+
+/**
+ * Run check + notify for all visible package.json editors.
+ * Used by periodic 30s interval.
+ */
+async function checkVisibleDocuments(): Promise<void> {
+  const seen = new Set<string>();
+  for (const editor of vscode.window.visibleTextEditors) {
+    const doc = editor.document;
+    if (doc.fileName.endsWith('package.json') && doc.uri.scheme === 'file') {
+      const key = doc.uri.fsPath;
+      if (!seen.has(key)) {
+        seen.add(key);
+        await checkAndNotify(doc.uri);
+      }
+    }
+  }
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   console.log('[npm-deps-checker] Activating...');
@@ -38,35 +83,71 @@ export function activate(context: vscode.ExtensionContext): void {
   // --- Register diagnostic collection ---
   context.subscriptions.push(getDiagnosticCollection());
 
-  // --- Listen for document open/change to refresh diagnostics ---
+  // --- File OPEN: check + notify (debounced 300ms) ---
   context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument(async (doc) => {
-      if (doc.fileName.endsWith('package.json')) {
-        await refreshDiagnosticsForDocument(doc);
-      }
+    vscode.workspace.onDidOpenTextDocument((doc) => {
+      if (!doc.fileName.endsWith('package.json') || doc.uri.scheme !== 'file') return;
+
+      const key = doc.uri.fsPath;
+      const existing = openTimers.get(key);
+      if (existing) clearTimeout(existing);
+
+      openTimers.set(key, setTimeout(async () => {
+        openTimers.delete(key);
+        await checkAndNotify(doc.uri);
+      }, OPEN_DEBOUNCE_MS));
     })
   );
+
+  // --- File EDIT: check + notify (debounced 5s per document) ---
   context.subscriptions.push(
-    vscode.workspace.onDidChangeTextDocument(async (event) => {
-      if (event.document.fileName.endsWith('package.json')) {
-        await refreshDiagnosticsForDocument(event.document);
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      if (!event.document.fileName.endsWith('package.json') || event.document.uri.scheme !== 'file') return;
+
+      const key = event.document.uri.fsPath;
+      const existing = editTimers.get(key);
+      if (existing) clearTimeout(existing);
+
+      editTimers.set(key, setTimeout(async () => {
+        editTimers.delete(key);
+        await checkAndNotify(event.document.uri);
+      }, EDIT_DEBOUNCE_MS));
+    })
+  );
+
+  // --- File CLOSE: clean up timers ---
+  context.subscriptions.push(
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      if (doc.fileName.endsWith('package.json') && doc.uri.scheme === 'file') {
+        clearDocTimers(doc.uri.fsPath);
       }
     })
   );
 
-  // --- Set up file watcher (package.json changes, git HEAD) ---
-  fileWatcher = new FileWatcher(async () => {
-    await runFullDiagnostics();
-  });
+  // --- Set up file watcher ---
+  fileWatcher = new FileWatcher(
+    // Package.json / lock file changes on disk → silent diagnostics update
+    async () => {
+      await runFullDiagnostics();
+    },
+    // Git HEAD change (branch switch) → check + notify for open documents
+    async () => {
+      await checkOpenDocumentsAndNotify();
+    }
+  );
   fileWatcher.start();
   context.subscriptions.push(fileWatcher);
 
-  // --- Run initial check ---
+  // --- Periodic 30s check for visible package.json files ---
+  periodicInterval = setInterval(async () => {
+    await checkVisibleDocuments();
+  }, PERIODIC_CHECK_MS);
+  context.subscriptions.push({ dispose: () => { clearInterval(periodicInterval); } });
+
+  // --- Run initial check (silent, no "All up to date") ---
   setTimeout(async () => {
     await runFullDiagnostics();
-
-    // If mismatches found, show notification
-    await checkDependenciesCommand();
+    await checkOpenDocumentsAndNotify();
   }, 2000);
 
   console.log('[npm-deps-checker] Activated.');
@@ -74,4 +155,12 @@ export function activate(context: vscode.ExtensionContext): void {
 
 export function deactivate(): void {
   fileWatcher?.dispose();
+  for (const t of editTimers.values()) clearTimeout(t);
+  editTimers.clear();
+  for (const t of openTimers.values()) clearTimeout(t);
+  openTimers.clear();
+  if (periodicInterval) {
+    clearInterval(periodicInterval);
+    periodicInterval = undefined;
+  }
 }

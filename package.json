@@ -2,7 +2,7 @@
   "name": "npm-deps-checker",
   "displayName": "NPM Deps Checker",
   "description": "Checks installed npm package versions against package.json and notifies about mismatches",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "firus",
   "license": "MIT",
   "repository": {
