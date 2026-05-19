@@ -3,13 +3,11 @@ import { COMMANDS } from './constants';
 import { FileWatcher } from './watchers/fileWatcher';
 import { runFullDiagnostics, getDiagnosticCollection } from './providers/diagnosticsProvider';
 import { DepsCodeActionProvider } from './providers/codeActionProvider';
-import { checkAndNotify, checkDependenciesCommand, checkOpenDocumentsAndNotify } from './commands/check';
+import { checkAndNotify, checkDependenciesCommand, checkOpenDocumentsAndNotify, clearNotificationState } from './commands/check';
 import { installDependenciesCommand } from './commands/install';
 import { openDiagnosticFileCommand } from './commands/openFile';
-
-const EDIT_DEBOUNCE_MS = 5000;
-const OPEN_DEBOUNCE_MS = 300;
-const PERIODIC_CHECK_MS = 30000;
+import { getConfig, onConfigChange } from './utils/config';
+import { notificationState } from './utils/notificationState';
 
 let fileWatcher: FileWatcher | undefined;
 
@@ -37,10 +35,24 @@ function clearDocTimers(fsPath: string): void {
 }
 
 /**
+ * Clear ALL per-document timers and notification state.
+ */
+function clearAllDocTimers(): void {
+  for (const t of editTimers.values()) clearTimeout(t);
+  editTimers.clear();
+  for (const t of openTimers.values()) clearTimeout(t);
+  openTimers.clear();
+  notificationState.clearAll();
+}
+
+/**
  * Run check + notify for all visible package.json editors.
- * Used by periodic 30s interval.
+ * Used by periodic interval.
  */
 async function checkVisibleDocuments(): Promise<void> {
+  const config = getConfig();
+  if (!config.enabled || !config.periodicCheckEnabled) return;
+
   const seen = new Set<string>();
   for (const editor of vscode.window.visibleTextEditors) {
     const doc = editor.document;
@@ -54,10 +66,27 @@ async function checkVisibleDocuments(): Promise<void> {
   }
 }
 
+/**
+ * Start or restart the periodic check interval using current config.
+ */
+function restartPeriodicInterval(): void {
+  if (periodicInterval) {
+    clearInterval(periodicInterval);
+    periodicInterval = undefined;
+  }
+
+  const config = getConfig();
+  if (config.enabled && config.periodicCheckEnabled) {
+    periodicInterval = setInterval(() => {
+      checkVisibleDocuments();
+    }, config.periodicCheckIntervalMs);
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   console.log('[npm-deps-checker] Activating...');
 
-  // --- Register commands ---
+  // --- Register commands (always available, even when disabled) ---
   context.subscriptions.push(
     vscode.commands.registerCommand(COMMANDS.CHECK_DEPS, checkDependenciesCommand)
   );
@@ -83,10 +112,13 @@ export function activate(context: vscode.ExtensionContext): void {
   // --- Register diagnostic collection ---
   context.subscriptions.push(getDiagnosticCollection());
 
-  // --- File OPEN: check + notify (debounced 300ms) ---
+  // --- File OPEN: check + notify (debounced, configurable) ---
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((doc) => {
       if (!doc.fileName.endsWith('package.json') || doc.uri.scheme !== 'file') return;
+
+      const config = getConfig();
+      if (!config.enabled || !config.checkOnFileOpen) return;
 
       const key = doc.uri.fsPath;
       const existing = openTimers.get(key);
@@ -95,14 +127,17 @@ export function activate(context: vscode.ExtensionContext): void {
       openTimers.set(key, setTimeout(async () => {
         openTimers.delete(key);
         await checkAndNotify(doc.uri);
-      }, OPEN_DEBOUNCE_MS));
+      }, config.openDebounceMs));
     })
   );
 
-  // --- File EDIT: check + notify (debounced 5s per document) ---
+  // --- File EDIT: check + notify (debounced 5s per document, configurable) ---
   context.subscriptions.push(
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (!event.document.fileName.endsWith('package.json') || event.document.uri.scheme !== 'file') return;
+
+      const config = getConfig();
+      if (!config.enabled || !config.checkOnFileEdit) return;
 
       const key = event.document.uri.fsPath;
       const existing = editTimers.get(key);
@@ -111,7 +146,7 @@ export function activate(context: vscode.ExtensionContext): void {
       editTimers.set(key, setTimeout(async () => {
         editTimers.delete(key);
         await checkAndNotify(event.document.uri);
-      }, EDIT_DEBOUNCE_MS));
+      }, config.editDebounceMs));
     })
   );
 
@@ -120,6 +155,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidCloseTextDocument((doc) => {
       if (doc.fileName.endsWith('package.json') && doc.uri.scheme === 'file') {
         clearDocTimers(doc.uri.fsPath);
+        clearNotificationState(doc.uri.fsPath);
       }
     })
   );
@@ -132,22 +168,35 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     // Git HEAD change (branch switch) → check + notify for open documents
     async () => {
-      await checkOpenDocumentsAndNotify();
+      const config = getConfig();
+      if (config.enabled && config.checkOnGitSwitch) {
+        await checkOpenDocumentsAndNotify();
+      }
     }
   );
   fileWatcher.start();
   context.subscriptions.push(fileWatcher);
 
-  // --- Periodic 30s check for visible package.json files ---
-  periodicInterval = setInterval(async () => {
-    await checkVisibleDocuments();
-  }, PERIODIC_CHECK_MS);
-  context.subscriptions.push({ dispose: () => { clearInterval(periodicInterval); } });
+  // --- Periodic check for visible package.json files ---
+  restartPeriodicInterval();
+  context.subscriptions.push({ dispose: () => { if (periodicInterval) clearInterval(periodicInterval); } });
+
+  // --- Listen for config changes to restart timers ---
+  context.subscriptions.push(
+    onConfigChange(() => {
+      clearAllDocTimers();
+      restartPeriodicInterval();
+    })
+  );
 
   // --- Run initial check (silent, no "All up to date") ---
   setTimeout(async () => {
     await runFullDiagnostics();
-    await checkOpenDocumentsAndNotify();
+
+    const config = getConfig();
+    if (config.enabled) {
+      await checkOpenDocumentsAndNotify();
+    }
   }, 2000);
 
   console.log('[npm-deps-checker] Activated.');
@@ -155,10 +204,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
 export function deactivate(): void {
   fileWatcher?.dispose();
-  for (const t of editTimers.values()) clearTimeout(t);
-  editTimers.clear();
-  for (const t of openTimers.values()) clearTimeout(t);
-  openTimers.clear();
+  clearAllDocTimers();
   if (periodicInterval) {
     clearInterval(periodicInterval);
     periodicInterval = undefined;

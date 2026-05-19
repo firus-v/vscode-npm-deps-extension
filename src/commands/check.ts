@@ -2,6 +2,8 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { checkAllPackageJson, checkOnePackageJson } from '../utils/files';
 import { refreshDiagnosticsForDocument, runFullDiagnostics } from '../providers/diagnosticsProvider';
+import { getConfig } from '../utils/config';
+import { notificationState } from '../utils/notificationState';
 import { DepMismatch } from '../types';
 
 function toRelativePath(absPath: string): string {
@@ -53,6 +55,7 @@ async function showErrorNotification(filePath: string, err: string): Promise<voi
 /**
  * Check a single package.json and show notification only if there are mismatches.
  * Does NOT show "All up to date" — used for automatic checks.
+ * Respects `showNotifications` config and uses dedup via notificationState.
  */
 export async function checkAndNotify(uri: vscode.Uri): Promise<void> {
   const result = await checkOnePackageJson(uri);
@@ -65,9 +68,12 @@ export async function checkAndNotify(uri: vscode.Uri): Promise<void> {
     await refreshDiagnosticsForDocument(doc);
   }
 
-  // Show notification only on mismatches
-  if (result.mismatches.length > 0) {
-    await showMismatchNotification(uri.fsPath, result.mismatches);
+  // Show notification only on mismatches, respecting settings and dedup
+  const config = getConfig();
+  if (config.showNotifications && result.mismatches.length > 0) {
+    if (notificationState.shouldNotify(uri.fsPath, result.mismatches)) {
+      await showMismatchNotification(uri.fsPath, result.mismatches);
+    }
   }
 
   for (const err of result.errors) {
@@ -88,7 +94,7 @@ export async function checkOpenDocumentsAndNotify(): Promise<void> {
 }
 
 /**
- * Check all package.json files and show notifications.
+ * Check all package.json files and show notifications with dedup.
  * Shows "All up to date" when no mismatches — used for manual command.
  */
 export async function checkDependenciesCommand(): Promise<void> {
@@ -118,7 +124,9 @@ export async function checkDependenciesCommand(): Promise<void> {
     }
 
     for (const [filePath, mismatches] of mismatchByFile) {
-      await showMismatchNotification(filePath, mismatches);
+      if (notificationState.shouldNotify(filePath, mismatches)) {
+        await showMismatchNotification(filePath, mismatches);
+      }
     }
   }
 
@@ -127,4 +135,11 @@ export async function checkDependenciesCommand(): Promise<void> {
       await showErrorNotification(e.path, e.err);
     }
   }
+}
+
+/**
+ * Clear notification state for a file (e.g. on close).
+ */
+export function clearNotificationState(filePath: string): void {
+  notificationState.clear(filePath);
 }

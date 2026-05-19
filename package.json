@@ -2,7 +2,7 @@
   "name": "npm-deps-checker",
   "displayName": "NPM Deps Checker",
   "description": "Checks installed npm package versions against package.json and notifies about mismatches",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "firus",
   "license": "MIT",
   "repository": {
@@ -45,6 +45,59 @@
           "when": "workspaceHasPackageJson"
         }
       ]
+    },
+    "configuration": {
+      "title": "NPM Deps Checker",
+      "properties": {
+        "npmDepsChecker.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable or disable npm-deps-checker"
+        },
+        "npmDepsChecker.checkOnFileOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check dependencies when a package.json file is opened"
+        },
+        "npmDepsChecker.checkOnFileEdit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check dependencies when a package.json file is edited"
+        },
+        "npmDepsChecker.checkOnGitSwitch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check dependencies when switching git branches"
+        },
+        "npmDepsChecker.periodicCheckEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Periodically check dependencies for open package.json files"
+        },
+        "npmDepsChecker.showNotifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show VS Code notifications for dependency mismatches on automatic checks"
+        },
+        "npmDepsChecker.openDebounceMs": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "description": "Debounce delay in ms before checking on file open"
+        },
+        "npmDepsChecker.editDebounceMs": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 100,
+          "description": "Debounce delay in ms before checking on file edit"
+        },
+        "npmDepsChecker.periodicCheckIntervalMs": {
+          "type": "number",
+          "default": 30000,
+          "minimum": 5000,
+          "description": "Interval in ms between periodic checks"
+        }
+      }
     }
   },
   "scripts": {
