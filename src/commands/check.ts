@@ -1,10 +1,11 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { checkAllPackageJson, checkOnePackageJson, detectPackageManager, getInstallCommand } from '../utils/files';
+import { checkAllPackageJson, checkOnePackageJson } from '../utils/files';
 import { refreshDiagnosticsForDocument, runFullDiagnostics } from '../providers/diagnosticsProvider';
 import { getConfig } from '../utils/config';
 import { notificationState } from '../utils/notificationState';
 import { DepMismatch } from '../types';
+import { installDependenciesCommand } from './install';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -26,39 +27,55 @@ function mismatchCountText(count: number): string {
 // QuickPick dialog: select package.json files to install
 // ---------------------------------------------------------------------------
 
-interface SelectablePkg {
+interface FileItem extends vscode.QuickPickItem {
   filePath: string;
-  mismatchCount: number;
-  relativePath: string;
 }
 
 /**
  * Show a quick pick dialog listing all package.json files with mismatches.
- * All items are pre-selected. User can unselect some.
- * Buttons: "Install" (confirm with selected), "Cancel".
+ * All items are pre-selected. Has "Install" and "Cancel" buttons.
  * Returns the selected file paths, or null if cancelled.
  */
 async function showInstallSelectionDialog(
-  files: SelectablePkg[]
+  files: Array<{ filePath: string; mismatchCount: number; relativePath: string }>
 ): Promise<string[] | null> {
-  const quickPick = vscode.window.createQuickPick<vscode.QuickPickItem & { filePath: string }>();
+  const quickPick = vscode.window.createQuickPick<FileItem>();
   quickPick.title = 'Install dependencies';
   quickPick.placeholder = 'Select package.json files to install';
   quickPick.canSelectMany = true;
   quickPick.ignoreFocusOut = true;
 
-  quickPick.items = files.map(f => ({
+  const items: FileItem[] = files.map(f => ({
     label: f.relativePath,
     description: mismatchCountText(f.mismatchCount),
     filePath: f.filePath,
-    picked: true, // pre-selected by default
   }));
+  quickPick.items = items;
+  // Pre-select all
+  quickPick.selectedItems = [...items];
+
+  // Action buttons
+  const installBtn: vscode.QuickInputButton = {
+    iconPath: new vscode.ThemeIcon('check'),
+    tooltip: 'Install selected',
+  };
+  quickPick.buttons = [installBtn];
 
   return new Promise<string[] | null>((resolve) => {
+    quickPick.onDidTriggerButton(async (btn) => {
+      if (btn === installBtn) {
+        const selected = quickPick.selectedItems.map(item => item.filePath);
+        quickPick.dispose();
+        resolve(selected);
+      }
+    });
+
     quickPick.onDidAccept(() => {
       const selected = quickPick.selectedItems.map(item => item.filePath);
-      quickPick.dispose();
-      resolve(selected);
+      if (selected.length > 0) {
+        quickPick.dispose();
+        resolve(selected);
+      }
     });
 
     quickPick.onDidHide(() => {
@@ -76,32 +93,17 @@ async function showInstallSelectionDialog(
  */
 async function installMultiple(pkgJsonPaths: string[]): Promise<void> {
   for (const filePath of pkgJsonPaths) {
-    const dir = path.dirname(filePath);
-    let pm = 'npm';
-    try {
-      const content = require('fs').readFileSync(filePath, 'utf8');
-      const pkg = JSON.parse(content);
-      pm = detectPackageManager(dir, pkg);
-    } catch { /* default npm */ }
-
-    const cmd = getInstallCommand(dir, pm as any);
-    const terminal = vscode.window.createTerminal({
-      name: `npm-deps: ${path.basename(dir)}`,
-      cwd: dir,
-    });
-    terminal.show();
-    terminal.sendText(cmd);
+    installDependenciesCommand(vscode.Uri.file(filePath));
   }
 }
 
 /**
- * Show "View and Install" if there are multiple files, or "Install" for single file.
- * Then opens the QuickPick dialog.
+ * Show "View and Install" for multiple files → opens QuickPick dialog.
  */
 async function handleMismatches(
   mismatchByFile: Map<string, DepMismatch[]>
 ): Promise<void> {
-  const files: SelectablePkg[] = [];
+  const files: Array<{ filePath: string; mismatchCount: number; relativePath: string }> = [];
   for (const [filePath, mismatches] of mismatchByFile) {
     files.push({
       filePath,
@@ -121,7 +123,7 @@ async function handleMismatches(
 // ---------------------------------------------------------------------------
 
 /**
- * Show a single-file notification with "View and Install" and "Open file".
+ * Single file → show "npm install" button → runs install directly.
  */
 async function showSingleMismatchNotification(
   filePath: string,
@@ -131,18 +133,16 @@ async function showSingleMismatchNotification(
   const relPath = toRelativePath(filePath);
   const message = `[npm-deps] ${mismatchCountText(count)} in ${relPath}`;
 
-  const action = await vscode.window.showWarningMessage(message, 'View and Install', 'Open file');
-  if (action === 'View and Install') {
-    const mbm = new Map<string, DepMismatch[]>();
-    mbm.set(filePath, mismatches);
-    await handleMismatches(mbm);
+  const action = await vscode.window.showWarningMessage(message, 'npm install', 'Open file');
+  if (action === 'npm install') {
+    installDependenciesCommand(vscode.Uri.file(filePath));
   } else if (action === 'Open file') {
     vscode.commands.executeCommand('extension.openDiagnosticFile', vscode.Uri.file(filePath));
   }
 }
 
 /**
- * Show an aggregated notification for multiple files.
+ * Multiple files → show "View and Install" → QuickPick dialog.
  */
 async function showMultiMismatchNotification(
   mismatchByFile: Map<string, DepMismatch[]>
@@ -162,8 +162,7 @@ async function showMultiMismatchNotification(
 // ---------------------------------------------------------------------------
 
 /**
- * Show a notification if there are mismatches and dedup is OK.
- * For single file auto-checks (open, edit).
+ * Single file auto-check (on open, edit). Shows notification with "npm install".
  */
 export async function checkAndNotify(uri: vscode.Uri): Promise<void> {
   const result = await checkOnePackageJson(uri);
@@ -176,7 +175,6 @@ export async function checkAndNotify(uri: vscode.Uri): Promise<void> {
     await refreshDiagnosticsForDocument(doc);
   }
 
-  // Show notification
   const config = getConfig();
   if (config.showNotifications && result.mismatches.length > 0) {
     if (notificationState.shouldNotify(uri.fsPath, result.mismatches)) {
@@ -190,9 +188,8 @@ export async function checkAndNotify(uri: vscode.Uri): Promise<void> {
 }
 
 /**
- * Check all open package.json documents.
- * If multiple files have mismatches, show ONE aggregated notification.
- * Used on git branch switch.
+ * Check all open documents (git branch switch, etc.).
+ * Single file → "npm install". Multiple → "View and Install".
  */
 export async function checkOpenDocumentsAndNotify(): Promise<void> {
   const mismatchByFile = new Map<string, DepMismatch[]>();
@@ -203,7 +200,6 @@ export async function checkOpenDocumentsAndNotify(): Promise<void> {
     if (result.mismatches.length > 0) {
       mismatchByFile.set(doc.uri.fsPath, result.mismatches);
     }
-    // Update diagnostics regardless
     await refreshDiagnosticsForDocument(doc);
   }
 
@@ -216,12 +212,10 @@ export async function checkOpenDocumentsAndNotify(): Promise<void> {
       await showSingleMismatchNotification(filePath, mismatches);
     }
   } else {
-    // Aggregate: dedup only if ALL files have the same hash as before
     const allSame = Array.from(mismatchByFile.entries()).every(
       ([fp, ms]) => !notificationState.shouldNotify(fp, ms)
     );
     if (!allSame) {
-      // Mark all as notified
       for (const [fp, ms] of mismatchByFile) {
         notificationState.markNotified(fp, ms);
       }
@@ -231,8 +225,7 @@ export async function checkOpenDocumentsAndNotify(): Promise<void> {
 }
 
 /**
- * Check ALL package.json in workspace. Shows aggregated "All up to date" or
- * aggregated notification for multiple files. Used by manual command.
+ * Manual "Check all" command. Single file → "npm install". Multiple → "View and Install".
  */
 export async function checkDependenciesCommand(): Promise<void> {
   const results = await checkAllPackageJson();
@@ -249,10 +242,8 @@ export async function checkDependenciesCommand(): Promise<void> {
     }
   }
 
-  // Update diagnostics
   await runFullDiagnostics();
 
-  // Show notifications
   if (mismatchByFile.size === 0) {
     vscode.window.showInformationMessage('All npm dependencies are up to date!');
   } else if (mismatchByFile.size === 1) {
@@ -261,20 +252,17 @@ export async function checkDependenciesCommand(): Promise<void> {
       await showSingleMismatchNotification(filePath, mismatches);
     }
   } else {
-    // Aggregated notification for multiple files
     for (const [fp, ms] of mismatchByFile) {
       notificationState.markNotified(fp, ms);
     }
     await showMultiMismatchNotification(mismatchByFile);
   }
+
   for (const e of allErrors) {
     vscode.window.showErrorMessage(`Error checking ${toRelativePath(e.path)}: ${e.err}`);
   }
 }
 
-/**
- * Clear notification state for a file (e.g. on close).
- */
 export function clearNotificationState(filePath: string): void {
   notificationState.clear(filePath);
 }
