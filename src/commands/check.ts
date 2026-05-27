@@ -161,7 +161,7 @@ async function showSingleMismatchNotification(
   const pm = detectPackageManagerByPath(filePath);
   const installLabel = `Run "${getInstallCmd(pm)}"`;
 
-  const message = `Update dependencies\nFrom ${relPath}`;
+  const message = `Update dependencies from ${relPath}`;
 
   const action = await vscode.window.showWarningMessage(message, installLabel, 'Open file');
   if (action === installLabel) {
@@ -179,7 +179,7 @@ async function showMultiMismatchNotification(
   mismatchByFile: Map<string, DepMismatch[]>
 ): Promise<void> {
   const fileList = Array.from(mismatchByFile.keys()).map(fp => toRelativePath(fp));
-  const message = `Update dependencies\nFrom ${fileList.join('\n')}`;
+  const message = `Update dependencies from ${fileList[0]} and ${fileList.length - 1} others`;
 
   const action = await vscode.window.showWarningMessage(message, 'View and install...');
   if (action === 'View and install...') {
