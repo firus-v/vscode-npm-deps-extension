@@ -4,7 +4,7 @@ import { FileWatcher } from './watchers/fileWatcher';
 import { runFullDiagnostics, getDiagnosticCollection } from './providers/diagnosticsProvider';
 import { DepsCodeActionProvider } from './providers/codeActionProvider';
 import { DepsHoverProvider } from './providers/hoverProvider';
-import { checkAndNotify, checkAllOnGitSwitch, checkDependenciesCommand, checkOpenDocumentsAndNotify, clearNotificationState } from './commands/check';
+import { checkAndNotify, checkAllOnGitSwitch, checkDependenciesCommand, clearNotificationState } from './commands/check';
 import { installDependenciesCommand } from './commands/install';
 import { openDiagnosticFileCommand } from './commands/openFile';
 import { getConfig, onConfigChange } from './utils/config';
@@ -201,14 +201,12 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
 
-  // --- Run initial check (silent, no "All up to date") ---
+  // --- Run initial check — scan all package.json + notify ---
   setTimeout(async () => {
-    await runFullDiagnostics();
-
     const config = getConfig();
-    if (config.enabled) {
-      await checkOpenDocumentsAndNotify();
-    }
+    if (!config.enabled) return;
+
+    await checkAllOnGitSwitch();
   }, 2000);
 
   console.log('[npm-deps-checker] Activated.');
