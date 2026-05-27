@@ -16,8 +16,8 @@ function setDiagnostics(result: CheckResult): void {
     const expected = dependency.versionRange;
     const actual = installedVersion ?? '<not installed>';
     const message = installedVersion === null
-      ? `[npm-deps-checker] Package "${dependency.name}" is not installed (expected ${expected})`
-      : `[npm-deps-checker] Package "${dependency.name}" version mismatch: expected ${expected}, installed ${actual}`;
+      ? `Package "${dependency.name}" is not installed (expected ${expected})`
+      : `Package "${dependency.name}" version mismatch: expected ${expected}, installed ${actual}`;
 
     const diagnostic = new vscode.Diagnostic(
       new vscode.Range(0, 0, 0, 0), // will be fixed by getLineRange
