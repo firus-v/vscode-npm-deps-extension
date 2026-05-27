@@ -1,6 +1,18 @@
 import * as vscode from 'vscode';
 
 const ROOT = 'npmDepsChecker';
+const FEATURES_ROOT = `${ROOT}.features`;
+
+export interface FeatureFlags {
+  registryLookup: boolean;
+  inlineDecorations: boolean;
+  hoverInfo: boolean;
+  versionCompletion: boolean;
+  updateQuickFix: boolean;
+  peerDepsAnalysis: boolean;
+  registryCacheTtlMs: number;
+  registryRateLimit: number;
+}
 
 export interface ExtensionConfig {
   enabled: boolean;
@@ -12,9 +24,21 @@ export interface ExtensionConfig {
   openDebounceMs: number;
   editDebounceMs: number;
   periodicCheckIntervalMs: number;
+  features: FeatureFlags;
 }
 
-const defaults: ExtensionConfig = {
+const defaultFeatures: FeatureFlags = {
+  registryLookup: true,
+  inlineDecorations: true,
+  hoverInfo: true,
+  versionCompletion: true,
+  updateQuickFix: true,
+  peerDepsAnalysis: true,
+  registryCacheTtlMs: 300000,
+  registryRateLimit: 10,
+};
+
+const defaults: Omit<ExtensionConfig, 'features'> = {
   enabled: true,
   checkOnFileOpen: true,
   checkOnFileEdit: true,
@@ -27,16 +51,29 @@ const defaults: ExtensionConfig = {
 };
 
 /**
+ * Read feature flags from VS Code settings under `npmDepsChecker.features.*`.
+ */
+function readFeatureFlags(): FeatureFlags {
+  const cfg = vscode.workspace.getConfiguration(FEATURES_ROOT);
+  const flags: any = {};
+  for (const key of Object.keys(defaultFeatures) as (keyof FeatureFlags)[]) {
+    const val = cfg.inspect<unknown>(key);
+    flags[key] = val?.workspaceValue ?? val?.globalValue ?? val?.defaultValue ?? defaultFeatures[key];
+  }
+  return flags as FeatureFlags;
+}
+
+/**
  * Read the full extension configuration from VS Code settings.
  */
 export function getConfig(): ExtensionConfig {
   const cfg = vscode.workspace.getConfiguration(ROOT);
   const out: any = {};
-  for (const key of Object.keys(defaults) as (keyof ExtensionConfig)[]) {
+  for (const key of Object.keys(defaults) as (keyof typeof defaults)[]) {
     const val = cfg.inspect<unknown>(key);
-    // Prefer effective value (workspace > user > defaults)
     out[key] = val?.workspaceValue ?? val?.globalValue ?? val?.defaultValue ?? defaults[key];
   }
+  out.features = readFeatureFlags();
   return out as ExtensionConfig;
 }
 
@@ -46,7 +83,7 @@ export function getConfig(): ExtensionConfig {
  */
 export function onConfigChange(cb: (config: ExtensionConfig) => void): vscode.Disposable {
   return vscode.workspace.onDidChangeConfiguration((e) => {
-    if (e.affectsConfiguration(ROOT)) {
+    if (e.affectsConfiguration(ROOT) || e.affectsConfiguration(FEATURES_ROOT)) {
       cb(getConfig());
     }
   });

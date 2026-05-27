@@ -5,6 +5,7 @@ import { ParsedDependency, PackageManager, PackageJsonInfo, DepMismatch, CheckRe
 import { satisfies } from './semver';
 import { DepsCache } from './cache';
 import { PACKAGE_JSON_GLOB, PACKAGE_JSON_IGNORE } from '../constants';
+import { parseDependencies, parsePackageJsonContent } from './parser';
 
 const cache = new DepsCache();
 
@@ -38,34 +39,17 @@ export function detectPackageManager(pkgDir: string, pkgContent: any): PackageMa
 }
 
 /**
- * Parse dependencies from a package.json content object.
- */
-export function parseDependencies(pkgContent: any): ParsedDependency[] {
-  const result: ParsedDependency[] = [];
-
-  if (pkgContent?.dependencies) {
-    for (const [name, version] of Object.entries(pkgContent.dependencies)) {
-      result.push({ name, versionRange: String(version), isDev: false });
-    }
-  }
-
-  if (pkgContent?.devDependencies) {
-    for (const [name, version] of Object.entries(pkgContent.devDependencies)) {
-      result.push({ name, versionRange: String(version), isDev: true });
-    }
-  }
-
-  return result;
-}
-
-/**
  * Read a single package.json file and return parsed info.
  */
 export async function readPackageJson(uri: vscode.Uri): Promise<PackageJsonInfo | null> {
   try {
     const bytes = await vscode.workspace.fs.readFile(uri);
     const content = Buffer.from(bytes).toString('utf8');
-    const pkg = JSON.parse(content);
+    const result = parsePackageJsonContent(content);
+    if (!result) {
+      return null;
+    }
+    const { pkg } = result;
 
     const pkgDir = path.dirname(uri.fsPath);
     return {
@@ -141,6 +125,7 @@ export function getInstallCommand(packageJsonDir: string, pm: PackageManager): s
     npm: 'npm install',
     yarn: 'yarn install',
     pnpm: 'pnpm install',
+    bun: 'bun install',
   };
   return cmds[pm];
 }
@@ -150,4 +135,18 @@ export function getInstallCommand(packageJsonDir: string, pm: PackageManager): s
  */
 export function invalidateCache(): void {
   cache.clear();
+}
+
+/**
+ * Find dependency name at a given position in a package.json document.
+ * Returns null if the position is not on a dependency line.
+ */
+export function findDependencyAtPosition(
+  document: vscode.TextDocument,
+  position: vscode.Position
+): string | null {
+  const line = document.lineAt(position.line).text;
+  const depMatch = line.match(/^\s*"(@[^/]+\/[^"]+|[^"]+)"\s*:/);
+  if (!depMatch) return null;
+  return depMatch[1];
 }

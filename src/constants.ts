@@ -2,6 +2,7 @@ export const COMMANDS = {
   CHECK_DEPS: 'extension.checkNpmDeps',
   INSTALL_DEPS: 'extension.installNpmDeps',
   OPEN_DIAGNOSTIC_FILE: 'extension.openDiagnosticFile',
+  UPDATE_DEPENDENCY: 'extension.updateDependency',
 } as const;
 
 export const DIAGNOSTIC_SOURCE = 'npm-deps-checker';
