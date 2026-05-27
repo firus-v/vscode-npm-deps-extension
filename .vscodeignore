@@ -2,7 +2,6 @@
 .vscode-test/**
 .gitignore
 .gitattributes
-node_modules/**
 src/**
 test/**
 tsconfig.json
@@ -10,3 +9,4 @@ tsconfig.json
 **/*.map
 .git/**
 .qwen/**
+.DS_Store
