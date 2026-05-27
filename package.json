@@ -36,10 +36,6 @@
       {
         "command": "extension.openDiagnosticFile",
         "title": "NPM Deps: Open diagnostic file"
-      },
-      {
-        "command": "extension.updateDependency",
-        "title": "NPM Deps: Update dependency to latest version"
       }
     ],
     "menus": {
@@ -101,47 +97,15 @@
           "minimum": 5000,
           "description": "Interval in ms between periodic checks"
         },
-        "npmDepsChecker.features.registryLookup": {
-          "type": "boolean",
-          "default": true,
-          "description": "Enable npm registry lookups to check for latest package versions"
-        },
-        "npmDepsChecker.features.inlineDecorations": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show inline decorations with available updates in package.json"
-        },
         "npmDepsChecker.features.hoverInfo": {
           "type": "boolean",
           "default": true,
-          "description": "Show package info (latest version, description) on hover in package.json"
-        },
-        "npmDepsChecker.features.versionCompletion": {
-          "type": "boolean",
-          "default": true,
-          "description": "Enable version auto-completion in package.json"
-        },
-        "npmDepsChecker.features.updateQuickFix": {
-          "type": "boolean",
-          "default": true,
-          "description": "Enable quick-fix to update dependencies to latest version"
+          "description": "Show package info on hover in package.json"
         },
         "npmDepsChecker.features.peerDepsAnalysis": {
           "type": "boolean",
           "default": true,
           "description": "Analyze peerDependencies and optionalDependencies for mismatches"
-        },
-        "npmDepsChecker.features.registryCacheTtlMs": {
-          "type": "number",
-          "default": 300000,
-          "minimum": 10000,
-          "description": "TTL for registry response cache in milliseconds (default 5 minutes)"
-        },
-        "npmDepsChecker.features.registryRateLimit": {
-          "type": "number",
-          "default": 10,
-          "minimum": 1,
-          "description": "Maximum number of registry requests per second"
         }
       }
     }

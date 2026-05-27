@@ -4,14 +4,11 @@ import { FileWatcher } from './watchers/fileWatcher';
 import { runFullDiagnostics, getDiagnosticCollection } from './providers/diagnosticsProvider';
 import { DepsCodeActionProvider } from './providers/codeActionProvider';
 import { DepsHoverProvider } from './providers/hoverProvider';
-import { DepsCompletionProvider } from './providers/completionProvider';
-import { activateDecorationProvider } from './providers/decorationProvider';
 import { checkAndNotify, checkDependenciesCommand, checkOpenDocumentsAndNotify, clearNotificationState } from './commands/check';
 import { installDependenciesCommand } from './commands/install';
 import { openDiagnosticFileCommand } from './commands/openFile';
 import { getConfig, onConfigChange } from './utils/config';
 import { notificationState } from './utils/notificationState';
-import { registryService } from './core/registry';
 
 let fileWatcher: FileWatcher | undefined;
 
@@ -105,11 +102,6 @@ export function activate(context: vscode.ExtensionContext): void {
       openDiagnosticFileCommand(uri);
     })
   );
-  context.subscriptions.push(
-    vscode.commands.registerCommand(COMMANDS.UPDATE_DEPENDENCY, async (uri?: vscode.Uri, depName?: string) => {
-      await updateDependencyCommand(uri, depName);
-    })
-  );
 
   // --- Register code action provider for package.json ---
   const codeActionProvider = vscode.languages.registerCodeActionsProvider(
@@ -127,22 +119,6 @@ export function activate(context: vscode.ExtensionContext): void {
         new DepsHoverProvider()
       )
     );
-  }
-
-  // --- Register completion provider (conditional on feature flag) ---
-  if (config.features.versionCompletion && config.features.registryLookup) {
-    context.subscriptions.push(
-      vscode.languages.registerCompletionItemProvider(
-        { pattern: '**/package.json' },
-        new DepsCompletionProvider(),
-        '"' // Trigger on quote character
-      )
-    );
-  }
-
-  // --- Activate decoration provider (conditional on feature flag) ---
-  if (config.features.inlineDecorations && config.features.registryLookup) {
-    context.subscriptions.push(activateDecorationProvider());
   }
 
   // --- Register diagnostic collection ---
@@ -236,57 +212,6 @@ export function activate(context: vscode.ExtensionContext): void {
   }, 2000);
 
   console.log('[npm-deps-checker] Activated.');
-}
-
-/**
- * Update a dependency to its latest version from the npm registry.
- */
-async function updateDependencyCommand(uri?: vscode.Uri, depName?: string): Promise<void> {
-  if (!uri || !depName) {
-    vscode.window.showErrorMessage('No dependency selected for update.');
-    return;
-  }
-
-  const doc = await vscode.workspace.openTextDocument(uri);
-  await vscode.window.showTextDocument(doc);
-
-  const latestVersion = await registryService.getLatestVersion(depName);
-  if (!latestVersion) {
-    vscode.window.showErrorMessage(`Could not fetch latest version for "${depName}".`);
-    return;
-  }
-
-  // Build the workspace edit to replace the version string
-  const edit = new vscode.WorkspaceEdit();
-  const text = doc.getText();
-  const lines = text.split('\n');
-
-  const escaped = depName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const depRegex = new RegExp(`("${escaped}"\\s*:\\s*")[^"]*(")`);
-
-  for (let i = 0; i < lines.length; i++) {
-    const match = lines[i].match(depRegex);
-    if (match) {
-      // Replace the version between the quotes
-      const line = lines[i];
-      const quoteStart = line.indexOf('"', line.indexOf(`"${depName}"`) + depName.length + 2);
-      if (quoteStart < 0) continue;
-      const valueStart = quoteStart + 1;
-      const quoteEnd = line.indexOf('"', valueStart);
-      if (quoteEnd < 0) continue;
-
-      const range = new vscode.Range(i, valueStart, i, quoteEnd);
-      edit.replace(uri, range, latestVersion);
-      break;
-    }
-  }
-
-  const applied = await vscode.workspace.applyEdit(edit);
-  if (applied) {
-    vscode.window.showInformationMessage(`Updated "${depName}" to v${latestVersion}`);
-  } else {
-    vscode.window.showErrorMessage(`Failed to update "${depName}".`);
-  }
 }
 
 export function deactivate(): void {

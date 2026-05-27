@@ -156,19 +156,12 @@ suite('Update Type Detection', () => {
 suite('Feature Config', () => {
   test('FeatureFlags default values correct', () => {
     const defaultFeatures = {
-      registryLookup: true,
-      inlineDecorations: true,
       hoverInfo: true,
-      versionCompletion: true,
-      updateQuickFix: true,
       peerDepsAnalysis: true,
-      registryCacheTtlMs: 300000,
-      registryRateLimit: 10,
     };
 
-    assert.strictEqual(defaultFeatures.registryLookup, true);
-    assert.strictEqual(defaultFeatures.registryCacheTtlMs, 300000);
-    assert.strictEqual(defaultFeatures.registryRateLimit, 10);
+    assert.strictEqual(defaultFeatures.hoverInfo, true);
+    assert.strictEqual(defaultFeatures.peerDepsAnalysis, true);
   });
 });
 

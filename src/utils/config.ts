@@ -4,14 +4,8 @@ const ROOT = 'npmDepsChecker';
 const FEATURES_ROOT = `${ROOT}.features`;
 
 export interface FeatureFlags {
-  registryLookup: boolean;
-  inlineDecorations: boolean;
   hoverInfo: boolean;
-  versionCompletion: boolean;
-  updateQuickFix: boolean;
   peerDepsAnalysis: boolean;
-  registryCacheTtlMs: number;
-  registryRateLimit: number;
 }
 
 export interface ExtensionConfig {
@@ -28,14 +22,8 @@ export interface ExtensionConfig {
 }
 
 const defaultFeatures: FeatureFlags = {
-  registryLookup: true,
-  inlineDecorations: true,
   hoverInfo: true,
-  versionCompletion: true,
-  updateQuickFix: true,
   peerDepsAnalysis: true,
-  registryCacheTtlMs: 300000,
-  registryRateLimit: 10,
 };
 
 const defaults: Omit<ExtensionConfig, 'features'> = {

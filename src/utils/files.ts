@@ -47,6 +47,7 @@ export async function readPackageJson(uri: vscode.Uri): Promise<PackageJsonInfo 
     const content = Buffer.from(bytes).toString('utf8');
     const result = parsePackageJsonContent(content);
     if (!result) {
+      console.error(`[npm-deps-checker] Failed to parse package.json: ${uri.fsPath} (jsonc-parser returned null)`);
       return null;
     }
     const { pkg } = result;
@@ -57,7 +58,8 @@ export async function readPackageJson(uri: vscode.Uri): Promise<PackageJsonInfo 
       dependencies: parseDependencies(pkg),
       packageManager: detectPackageManager(pkgDir, pkg),
     };
-  } catch {
+  } catch (err) {
+    console.error(`[npm-deps-checker] Error reading package.json ${uri.fsPath}:`, err);
     return null;
   }
 }
