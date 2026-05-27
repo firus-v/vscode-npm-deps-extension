@@ -42,6 +42,15 @@ class NotificationStateManager {
   }
 
   /**
+   * Mark a file as notified without checking for dedup.
+   * Used for aggregated multi-file notifications.
+   */
+  markNotified(filePath: string, mismatches: DepMismatch[]): void {
+    if (mismatches.length === 0) return;
+    this.state.set(filePath, hashMismatches(mismatches));
+  }
+
+  /**
    * Remove stored state for a file (e.g. when it's closed).
    */
   clear(filePath: string): void {
