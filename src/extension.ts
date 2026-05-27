@@ -3,7 +3,6 @@ import { COMMANDS } from './constants';
 import { FileWatcher } from './watchers/fileWatcher';
 import { runFullDiagnostics, getDiagnosticCollection } from './providers/diagnosticsProvider';
 import { DepsCodeActionProvider } from './providers/codeActionProvider';
-import { DepsHoverProvider } from './providers/hoverProvider';
 import { checkAndNotify, checkAllOnGitSwitch, checkDependenciesCommand, clearNotificationState } from './commands/check';
 import { installDependenciesCommand } from './commands/install';
 import { openDiagnosticFileCommand } from './commands/openFile';
@@ -110,16 +109,6 @@ export function activate(context: vscode.ExtensionContext): void {
     { providedCodeActionKinds: DepsCodeActionProvider.providedCodeActionKinds }
   );
   context.subscriptions.push(codeActionProvider);
-
-  // --- Register hover provider (conditional on feature flag) ---
-  if (config.features.hoverInfo) {
-    context.subscriptions.push(
-      vscode.languages.registerHoverProvider(
-        { pattern: '**/package.json' },
-        new DepsHoverProvider()
-      )
-    );
-  }
 
   // --- Register diagnostic collection ---
   context.subscriptions.push(getDiagnosticCollection());

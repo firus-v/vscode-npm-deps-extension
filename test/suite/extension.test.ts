@@ -156,11 +156,9 @@ suite('Update Type Detection', () => {
 suite('Feature Config', () => {
   test('FeatureFlags default values correct', () => {
     const defaultFeatures = {
-      hoverInfo: true,
       peerDepsAnalysis: true,
     };
 
-    assert.strictEqual(defaultFeatures.hoverInfo, true);
     assert.strictEqual(defaultFeatures.peerDepsAnalysis, true);
   });
 });

@@ -4,7 +4,6 @@ const ROOT = 'npmDepsChecker';
 const FEATURES_ROOT = `${ROOT}.features`;
 
 export interface FeatureFlags {
-  hoverInfo: boolean;
   peerDepsAnalysis: boolean;
 }
 
@@ -22,7 +21,6 @@ export interface ExtensionConfig {
 }
 
 const defaultFeatures: FeatureFlags = {
-  hoverInfo: true,
   peerDepsAnalysis: true,
 };
 

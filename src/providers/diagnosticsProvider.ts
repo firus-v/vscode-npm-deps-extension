@@ -96,8 +96,8 @@ export async function refreshDiagnosticsForDocument(document: vscode.TextDocumen
     const expected = dependency.versionRange;
     const actual = installedVersion ?? '<not installed>';
     const message = installedVersion === null
-      ? `[npm-deps-checker] Package "${dependency.name}" is not installed (expected ${expected})`
-      : `[npm-deps-checker] Package "${dependency.name}" version mismatch: expected ${expected}, installed ${actual}`;
+      ? `Package "${dependency.name}" is not installed (expected ${expected})`
+      : `Package "${dependency.name}" version mismatch: expected ${expected}, installed ${actual}`;
 
     const diagnostic = new vscode.Diagnostic(range, message, vscode.DiagnosticSeverity.Warning);
     diagnostic.source = DIAGNOSTIC_SOURCE;

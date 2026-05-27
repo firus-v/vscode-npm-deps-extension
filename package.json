@@ -97,11 +97,6 @@
           "minimum": 5000,
           "description": "Interval in ms between periodic checks"
         },
-        "npmDepsChecker.features.hoverInfo": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show package info on hover in package.json"
-        },
         "npmDepsChecker.features.peerDepsAnalysis": {
           "type": "boolean",
           "default": true,
