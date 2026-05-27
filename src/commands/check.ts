@@ -5,7 +5,7 @@ import { refreshDiagnosticsForDocument, runFullDiagnostics } from '../providers/
 import { getConfig } from '../utils/config';
 import { notificationState } from '../utils/notificationState';
 import { DepMismatch } from '../types';
-import { buildInstallCommand } from '../utils/installBuilder';
+import { buildInstallCommand, detectPackageManagerByPath, getInstallCmd } from '../utils/installBuilder';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -135,18 +135,21 @@ async function handleMismatches(
 // ---------------------------------------------------------------------------
 
 /**
- * Single file → show "npm install" button → runs install directly.
+ * Single file → notification with title "Update dependencies",
+ * path on second line, and PM-specific install button.
  */
 async function showSingleMismatchNotification(
   filePath: string,
   mismatches: DepMismatch[]
 ): Promise<void> {
-  const count = mismatches.length;
   const relPath = toRelativePath(filePath);
-  const message = `[npm-deps] ${mismatchCountText(count)} in ${relPath}`;
+  const pm = detectPackageManagerByPath(filePath);
+  const installLabel = `Run "${getInstallCmd(pm)}"`;
 
-  const action = await vscode.window.showWarningMessage(message, 'npm install', 'Open file');
-  if (action === 'npm install') {
+  const message = `Update dependencies\nFrom ${relPath}`;
+
+  const action = await vscode.window.showWarningMessage(message, installLabel, 'Open file');
+  if (action === installLabel) {
     await installMultiple([filePath]);
   } else if (action === 'Open file') {
     vscode.commands.executeCommand('extension.openDiagnosticFile', vscode.Uri.file(filePath));
@@ -154,17 +157,17 @@ async function showSingleMismatchNotification(
 }
 
 /**
- * Multiple files → show "View and Install" → QuickPick dialog.
+ * Multiple files → notification with title "Update dependencies",
+ * list of paths, and "View and install..." button.
  */
 async function showMultiMismatchNotification(
   mismatchByFile: Map<string, DepMismatch[]>
 ): Promise<void> {
-  const totalFiles = mismatchByFile.size;
-  const totalMismatches = Array.from(mismatchByFile.values()).reduce((s, m) => s + m.length, 0);
-  const message = `[npm-deps] ${totalMismatches} mismatches across ${totalFiles} package.json files`;
+  const fileList = Array.from(mismatchByFile.keys()).map(fp => toRelativePath(fp));
+  const message = `Update dependencies\nFrom ${fileList.join('\n')}`;
 
-  const action = await vscode.window.showWarningMessage(message, 'View and Install');
-  if (action === 'View and Install') {
+  const action = await vscode.window.showWarningMessage(message, 'View and install...');
+  if (action === 'View and install...') {
     await handleMismatches(mismatchByFile);
   }
 }
