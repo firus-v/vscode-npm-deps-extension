@@ -187,5 +187,20 @@ suite('Install Builder', () => {
     assert.ok(parts[2].includes('cd'), 'Third part should be cd');
     assert.ok(parts[3].includes('install'), 'Fourth part should be install');
   });
+
+  test('custom separator and cdPrefix (PowerShell)', () => {
+    const cmd = buildInstallCommand(
+      ['C:/a/package.json', 'C:/b/package.json'],
+      '; ',
+      'cd'
+    );
+    // Should be: cd "C:/a"; npm install; cd "C:/b"; npm install
+    const parts = cmd.split('; ');
+    assert.strictEqual(parts.length, 4);
+    assert.ok(parts[0].includes('cd "C:/a"'), `Expected cd C:/a, got: ${parts[0]}`);
+    assert.ok(parts[1].trim() === 'npm install', `Expected npm install, got: ${parts[1]}`);
+    assert.ok(parts[2].includes('cd "C:/b"'), `Expected cd C:/b, got: ${parts[2]}`);
+    assert.ok(parts[3].trim() === 'npm install', `Expected npm install, got: ${parts[3]}`);
+  });
 });
 

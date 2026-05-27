@@ -45,24 +45,31 @@ export function getInstallCmd(pm: PackageManager): string {
 
 /**
  * Build a chained shell command to install dependencies in one or more directories.
- * Each directory gets: cd <dir> && <install-cmd>
- * On Windows uses `cd /d` for cross-drive navigation.
+ *
+ * @param separator Command separator: ' && ' (cmd/bash) or '; ' (PowerShell)
+ * @param cdPrefix Change-directory command: 'cd /d' (cmd on Windows) or 'cd' (PowerShell/bash)
  *
  * No VS Code dependency — testable in plain Node.js.
  */
-export function buildInstallCommand(pkgJsonPaths: string[]): string {
+export function buildInstallCommand(
+  pkgJsonPaths: string[],
+  separator = ' && ',
+  cdPrefix?: string
+): string {
   if (pkgJsonPaths.length === 0) return '';
+
+  // Default cd prefix by platform
+  if (cdPrefix === undefined) {
+    cdPrefix = process.platform === 'win32' ? 'cd /d' : 'cd';
+  }
 
   const parts: string[] = [];
   for (const filePath of pkgJsonPaths) {
     const dir = path.dirname(filePath);
     const pm = detectPackageManagerByPath(filePath);
     const cmd = getInstallCmd(pm);
-    const cdCmd = process.platform === 'win32'
-      ? `cd /d "${dir}"`
-      : `cd "${dir}"`;
-    parts.push(`${cdCmd} && ${cmd}`);
+    parts.push(`${cdPrefix} "${dir}"${separator}${cmd}`);
   }
 
-  return parts.join(' && ');
+  return parts.join(separator);
 }

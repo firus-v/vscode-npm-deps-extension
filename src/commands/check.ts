@@ -100,7 +100,22 @@ async function showInstallSelectionDialog(
 async function installMultiple(pkgJsonPaths: string[]): Promise<void> {
   if (pkgJsonPaths.length === 0) return;
 
-  const fullCommand = buildInstallCommand(pkgJsonPaths);
+  // Detect shell: PowerShell needs ';' instead of '&&' and plain 'cd' (no '/d')
+  const shell = vscode.env.shell.toLowerCase();
+  const isPowerShell = shell.includes('powershell') || shell.includes('pwsh');
+
+  let separator: string;
+  let cdPrefix: string;
+
+  if (isPowerShell) {
+    separator = '; ';
+    cdPrefix = 'cd'; // PowerShell handles cross-drive cd natively
+  } else {
+    separator = ' && ';
+    cdPrefix = process.platform === 'win32' ? 'cd /d' : 'cd';
+  }
+
+  const fullCommand = buildInstallCommand(pkgJsonPaths, separator, cdPrefix);
 
   const terminal = vscode.window.createTerminal({
     name: 'npm-deps: install',
