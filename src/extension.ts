@@ -4,7 +4,7 @@ import { FileWatcher } from './watchers/fileWatcher';
 import { runFullDiagnostics, getDiagnosticCollection } from './providers/diagnosticsProvider';
 import { DepsCodeActionProvider } from './providers/codeActionProvider';
 import { DepsHoverProvider } from './providers/hoverProvider';
-import { checkAndNotify, checkDependenciesCommand, checkOpenDocumentsAndNotify, clearNotificationState } from './commands/check';
+import { checkAndNotify, checkAllOnGitSwitch, checkDependenciesCommand, checkOpenDocumentsAndNotify, clearNotificationState } from './commands/check';
 import { installDependenciesCommand } from './commands/install';
 import { openDiagnosticFileCommand } from './commands/openFile';
 import { getConfig, onConfigChange } from './utils/config';
@@ -178,11 +178,11 @@ export function activate(context: vscode.ExtensionContext): void {
     async () => {
       await runFullDiagnostics();
     },
-    // Git HEAD change (branch switch) → check + notify for open documents
+    // Git HEAD change (branch switch) → check ALL package.json files
     async () => {
       const config = getConfig();
       if (config.enabled && config.checkOnGitSwitch) {
-        await checkOpenDocumentsAndNotify();
+        await checkAllOnGitSwitch();
       }
     }
   );

@@ -225,6 +225,46 @@ export async function checkOpenDocumentsAndNotify(): Promise<void> {
 }
 
 /**
+ * Check ALL package.json files in workspace on git branch switch.
+ * Shows aggregated notification if mismatches found, silent diagnostics otherwise.
+ */
+export async function checkAllOnGitSwitch(): Promise<void> {
+  const results = await checkAllPackageJson();
+  await runFullDiagnostics();
+
+  const mismatchByFile = new Map<string, DepMismatch[]>();
+  const allErrors: { path: string; err: string }[] = [];
+
+  for (const r of results) {
+    if (r.mismatches.length > 0) {
+      mismatchByFile.set(r.packageJsonPath, r.mismatches);
+    }
+    for (const err of r.errors) {
+      allErrors.push({ path: r.packageJsonPath, err });
+    }
+  }
+
+  const config = getConfig();
+  if (!config.showNotifications) return;
+
+  if (mismatchByFile.size === 1) {
+    const [filePath, mismatches] = mismatchByFile.entries().next().value!;
+    if (notificationState.shouldNotify(filePath, mismatches)) {
+      await showSingleMismatchNotification(filePath, mismatches);
+    }
+  } else if (mismatchByFile.size > 1) {
+    for (const [fp, ms] of mismatchByFile) {
+      notificationState.markNotified(fp, ms);
+    }
+    await showMultiMismatchNotification(mismatchByFile);
+  }
+
+  for (const e of allErrors) {
+    vscode.window.showErrorMessage(`Error checking ${toRelativePath(e.path)}: ${e.err}`);
+  }
+}
+
+/**
  * Manual "Check all" command. Single file → "npm install". Multiple → "View and Install".
  */
 export async function checkDependenciesCommand(): Promise<void> {
