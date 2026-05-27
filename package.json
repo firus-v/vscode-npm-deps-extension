@@ -1,7 +1,7 @@
 {
   "name": "npm-deps-checker",
   "displayName": "NPM Deps Checker",
-  "description": "Checks installed npm package versions against package.json and notifies about mismatches",
+  "description": "Checks installed npm/yarn/pnpm/bun package versions against package.json, highlights mismatches, and helps install dependencies across monorepos.",
   "version": "0.3.2",
   "publisher": "firus",
   "license": "MIT",
@@ -13,7 +13,18 @@
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Other"
+    "Other",
+    "Linters"
+  ],
+  "keywords": [
+    "npm",
+    "yarn",
+    "pnpm",
+    "bun",
+    "dependencies",
+    "package.json",
+    "monorepo",
+    "version check"
   ],
   "activationEvents": [
     "onLanguage:json",
