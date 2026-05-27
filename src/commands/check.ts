@@ -1,11 +1,11 @@
 import * as path from 'path';
+import * as fs from 'fs';
 import * as vscode from 'vscode';
-import { checkAllPackageJson, checkOnePackageJson } from '../utils/files';
+import { checkAllPackageJson, checkOnePackageJson, detectPackageManager, getInstallCommand } from '../utils/files';
 import { refreshDiagnosticsForDocument, runFullDiagnostics } from '../providers/diagnosticsProvider';
 import { getConfig } from '../utils/config';
 import { notificationState } from '../utils/notificationState';
 import { DepMismatch } from '../types';
-import { installDependenciesCommand } from './install';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -88,13 +88,38 @@ async function showInstallSelectionDialog(
 }
 
 /**
- * Run install commands for multiple package.json directories.
- * Opens a separate terminal tab for each.
+ * Run install commands for one or more package.json directories.
+ * Uses a single terminal, running installs sequentially.
  */
 async function installMultiple(pkgJsonPaths: string[]): Promise<void> {
+  if (pkgJsonPaths.length === 0) return;
+
+  // Detect PM for each directory and build the chained command
+  const parts: string[] = [];
   for (const filePath of pkgJsonPaths) {
-    installDependenciesCommand(vscode.Uri.file(filePath));
+    const dir = path.dirname(filePath);
+    let pm = 'npm';
+    try {
+      const content = fs.readFileSync(filePath, 'utf8');
+      const pkg = JSON.parse(content);
+      pm = detectPackageManager(dir, pkg);
+    } catch { /* default npm */ }
+
+    const cmd = getInstallCommand(dir, pm as any);
+    // Change to the target directory (cross-drive on Windows), then run install
+    const cdCmd = process.platform === 'win32'
+      ? `cd /d "${dir}"`
+      : `cd "${dir}"`;
+    parts.push(`${cdCmd} && ${cmd}`);
   }
+
+  const fullCommand = parts.join(' && ');
+
+  const terminal = vscode.window.createTerminal({
+    name: 'npm-deps: install',
+  });
+  terminal.show();
+  terminal.sendText(fullCommand);
 }
 
 /**
@@ -135,7 +160,7 @@ async function showSingleMismatchNotification(
 
   const action = await vscode.window.showWarningMessage(message, 'npm install', 'Open file');
   if (action === 'npm install') {
-    installDependenciesCommand(vscode.Uri.file(filePath));
+    await installMultiple([filePath]);
   } else if (action === 'Open file') {
     vscode.commands.executeCommand('extension.openDiagnosticFile', vscode.Uri.file(filePath));
   }
