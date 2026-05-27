@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import { satisfies, compareVersions } from '../../src/utils/semver';
 import { parsePackageJsonContent, parseDependencies, getUpdateType } from '../../src/utils/parser';
+import { buildInstallCommand, detectPackageManagerByPath } from '../../src/utils/installBuilder';
 
 suite('Semver Utils', () => {
   test('exact match', () => {
@@ -160,6 +161,31 @@ suite('Feature Config', () => {
     };
 
     assert.strictEqual(defaultFeatures.peerDepsAnalysis, true);
+  });
+});
+
+suite('Install Builder', () => {
+  test('empty paths returns empty string', () => {
+    assert.strictEqual(buildInstallCommand([]), '');
+  });
+
+  test('nonexistent file defaults to npm', () => {
+    const cmd = buildInstallCommand(['/nonexistent/package.json']);
+    const isWin = process.platform === 'win32';
+    const prefix = isWin ? 'cd /d "/nonexistent"' : 'cd "/nonexistent"';
+    assert.ok(cmd.startsWith(prefix), `Expected cd prefix, got: ${cmd}`);
+    assert.ok(cmd.endsWith('npm install'), `Expected npm install, got: ${cmd}`);
+  });
+
+  test('multiple paths joined with &&', () => {
+    const cmd = buildInstallCommand(['/a/package.json', '/b/package.json']);
+    assert.ok(cmd.includes(' && '), 'Multiple paths should be joined with &&');
+    const parts = cmd.split(' && ');
+    assert.strictEqual(parts.length, 4); // cd, install, cd, install
+    assert.ok(parts[0].includes('cd'), 'First part should be cd');
+    assert.ok(parts[1].includes('install'), 'Second part should be install');
+    assert.ok(parts[2].includes('cd'), 'Third part should be cd');
+    assert.ok(parts[3].includes('install'), 'Fourth part should be install');
   });
 });
 

@@ -1,11 +1,11 @@
 import * as path from 'path';
-import * as fs from 'fs';
 import * as vscode from 'vscode';
-import { checkAllPackageJson, checkOnePackageJson, detectPackageManager, getInstallCommand } from '../utils/files';
+import { checkAllPackageJson, checkOnePackageJson } from '../utils/files';
 import { refreshDiagnosticsForDocument, runFullDiagnostics } from '../providers/diagnosticsProvider';
 import { getConfig } from '../utils/config';
 import { notificationState } from '../utils/notificationState';
 import { DepMismatch } from '../types';
+import { buildInstallCommand } from '../utils/installBuilder';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -62,25 +62,31 @@ async function showInstallSelectionDialog(
   quickPick.buttons = [installBtn];
 
   return new Promise<string[] | null>((resolve) => {
-    quickPick.onDidTriggerButton(async (btn) => {
+    let resolved = false;
+
+    function finish(selected: string[] | null): void {
+      if (resolved) return;
+      resolved = true;
+      resolve(selected);
+      quickPick.dispose();
+    }
+
+    quickPick.onDidTriggerButton((btn) => {
       if (btn === installBtn) {
-        const selected = quickPick.selectedItems.map(item => item.filePath);
-        quickPick.dispose();
-        resolve(selected);
+        finish(quickPick.selectedItems.map(item => item.filePath));
       }
     });
 
     quickPick.onDidAccept(() => {
       const selected = quickPick.selectedItems.map(item => item.filePath);
       if (selected.length > 0) {
-        quickPick.dispose();
-        resolve(selected);
+        finish(selected);
       }
+      // If nothing selected, stay open — user can cancel with Escape
     });
 
     quickPick.onDidHide(() => {
-      quickPick.dispose();
-      resolve(null);
+      finish(null);
     });
 
     quickPick.show();
@@ -94,26 +100,7 @@ async function showInstallSelectionDialog(
 async function installMultiple(pkgJsonPaths: string[]): Promise<void> {
   if (pkgJsonPaths.length === 0) return;
 
-  // Detect PM for each directory and build the chained command
-  const parts: string[] = [];
-  for (const filePath of pkgJsonPaths) {
-    const dir = path.dirname(filePath);
-    let pm = 'npm';
-    try {
-      const content = fs.readFileSync(filePath, 'utf8');
-      const pkg = JSON.parse(content);
-      pm = detectPackageManager(dir, pkg);
-    } catch { /* default npm */ }
-
-    const cmd = getInstallCommand(dir, pm as any);
-    // Change to the target directory (cross-drive on Windows), then run install
-    const cdCmd = process.platform === 'win32'
-      ? `cd /d "${dir}"`
-      : `cd "${dir}"`;
-    parts.push(`${cdCmd} && ${cmd}`);
-  }
-
-  const fullCommand = parts.join(' && ');
+  const fullCommand = buildInstallCommand(pkgJsonPaths);
 
   const terminal = vscode.window.createTerminal({
     name: 'npm-deps: install',
